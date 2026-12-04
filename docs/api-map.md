@@ -65,7 +65,7 @@ provider redirect → provider calls `callback` → "legs" are completed in sequ
 |---|---|---|
 | `/service/{id}/…` | ANY | Proxy to an HTTP/Azure service's URL. Requires `X-App-Nonce`; service must be approved for the app. Consumes gate credential, applies resolved outbound credential (sealed in browser token → unsealed here) |
 | `/service/call/{name}` | GET/POST | Non-proxy REST-like surface for `tasks` & `virtual` services. GET lists tools; POST `{task, args}` (JSON or multipart for file args) executes one. Elicitation steps rejected (MCP-only) |
-| `/service/watch/{id}` | GET | SSE feed of a service's completed calls, every caller's: `event: call` with `{tool, key?}` (tasks, virtual — `WATCH` directives choose the tools and keys; none means all) or `{method, fetch}` (2xx fetches through an `api` service's proxy, path without query). Requires `X-App-Nonce`, an approved service and the app's gate; an app's own service is its negative id. A call carrying the watcher's own `X-Frbr-Client` (frbr.js's per-page ID) is skipped; calls without one reach every watcher. Proxied `mcp` and `ssh` refused. Forward-only, no replay |
+| `/service/watch/{id}` | GET | SSE feed of a service's reports, every caller's: `event: call` with `{tool, key?}` — a virtual tool's `WATCH` directive as the run passed it, reported the moment it does; a service with no directive stays silent, and task and `api` services report nothing. Requires `X-App-Nonce`, an approved service and the app's gate; an app's own service is its negative id. A call carrying the watcher's own `X-Frbr-Client` (frbr.js's per-page ID) is skipped; calls without one reach every watcher. Proxied `mcp` and `ssh` refused. Forward-only, no replay |
 
 ## 4. MCP
 
@@ -90,11 +90,12 @@ superuser so an agent can bootstrap the server.
 | `delete_app` | admin+ | Delete |
 | `get_app_members` / `set_app_members` | admin+ / admin+ | Member list (Member/Read-only accounts only; non-members are pruned on rewrite) |
 | `get_app_services` / `set_app_services` | admin+ / all (read) | Which services an app may use |
-| `list_app_files` | all | `{nonce, area: web\|data, dir?, search?}` |
+| `list_app_files` | all | `{nonce, area: web\|staging\|prod\|data, dir?, search?}` |
 | `search_app_files` | all | Grep app files (regex, `ignore_case`, `area`, `dir`) |
-| `read_app_files` | all | Read files (`files`: paths or `{path, offset, limit}`); `transport: inline` or `http` (act-token URLs) |
-| `write_app_files` | admin+ (or app member) | Write/patch files under `dir` (`files`: `{path, new_text, old_text, encoding}`); `transport: inline` or `http` |
+| `read_app_files` | all | Read files (`files`: paths or `{path, offset, limit}`); `transport: inline` or `http` (act-token URLs). `area` may be a deployed slot (`staging`/`prod`, read-only) |
+| `write_app_files` | admin+ (or app member) | Write/patch files under `dir` (`files`: `{path, new_text, old_text, encoding}`); `transport: inline` or `http`; deployed slots refused |
 | `delete_app_file` | admin+ | Delete |
+| `deploy_app` | admin+ (or app member) | `{nonce, target: staging\|prod\|dev, source?: dev\|staging}` → copy slot (dev default; target dev restores it from staging), returns route |
 
 **Service tools** (`registerServiceTools`): `list_services`, `get_service`,
 `create_service`, `update_service`, `delete_service`, `get_service_apps`,
@@ -181,17 +182,18 @@ Refresh tokens may arrive in the form body (CLI/MCP) or the HttpOnly
 | `/api/apps/{nonce}/environment` | PUT | admin+, Member of the app | `PUT {environment}` (`Development`, `Staging` or `Production`): the slot the bare app URL serves |
 | `/api/apps/{nonce}/web[/<path>]` | GET/PUT/POST/DELETE | any canAccessApp | Web files. GET = folder listing `{files}` (`?search=`) or file bytes; PUT = replace a file; POST = multipart upload replacing the folder (bare = whole slot; 100 MB cap); DELETE = a file, or bare = clear the slot |
 | `/api/apps/{nonce}/data[/<path>]` | GET/PUT/POST/DELETE | any canAccessApp | Private (unhosted) files, as `/web` but POST adds to the folder and there's no bare DELETE; GET served with `CSP: sandbox`, `nosniff` |
+| `/api/apps/{nonce}/staging[/<path>]`, `/prod[/<path>]` | GET | any canAccessApp | The deployed slots, read-only: GET = folder listing or file bytes; writes are refused — edit Development and deploy |
 | `/api/apps/{nonce}/download` | GET | any canAccessApp | The dev slot as a zip |
 | `/api/apps/{nonce}/service/files` or `/tools` | GET etc. | any canAccessApp | The app's own virtual service (files = definition; tools = summaries) |
 | `/api/apps/{nonce}/db` | GET/POST | any-auth (gate is `gateDBTarget`) | List / query the app's databases |
-| `/api/apps/{nonce}/deploy` | POST | any canAccessApp | `{source: dev\|staging, target: staging\|prod}` → copy slot, returns route |
-| `/api/apps/search` | GET | any | `?pattern=<regex>&nonce=&area=web\|data&dir=&ignore_case=` |
+| `/api/apps/{nonce}/deploy` | POST | any canAccessApp | `{source: dev\|staging, target: staging\|prod}` → copy slot, returns route (source defaults to dev; target `dev` restores it from staging) — the `deploy_app` MCP tool's twin |
+| `/api/apps/search` | GET | any | `?pattern=<regex>&nonce=&area=web\|staging\|prod\|data&dir=&ignore_case=` |
 
 ### Services
 
 | Route | Method | Description |
 |---|---|---|
-| `/api/services` | GET/POST | List / create (descriptors per kind; core gates writes) |
+| `/api/services` | GET/POST | List / create (descriptors per kind; core gates writes). mcp/api descriptors default to proxied — send `"proxied": false` to opt out |
 | `/api/services/{id}` | GET/PUT/DELETE | Detail / update / delete |
 | `/api/services/{id}/apps` | GET | Apps using this service |
 | `/api/services/{id}/members` | GET/PUT | admin+ — users trusted with the service file (Member/Read-only accounts; rewrites prune the rest) |

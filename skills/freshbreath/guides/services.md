@@ -30,6 +30,11 @@ don't have to be a member to *use* the app, just to maintain it.)
 - **ssh** — every server has exactly one SSH service (URL `ssh://`) for
   connecting to remote machines.
 
+**api** and **mcp** services default to being **proxied**: their calls route
+through Fresh Breath, which attaches the right credential on the way out and
+dodges CORS. That's the common case; an admin can still opt a service out
+(proxied off) to let callers reach it directly with their own creds.
+
 ## How auth works
 
 A service has two auth slots that point at an **auth record** — a credential or
@@ -295,15 +300,16 @@ relative to the service's registered URL; the leading slash is optional.
 
 ## 6. watch()
 
-For tasks, virtual and proxied `api` services, `svc.watch()` streams
-completed calls on the service as they happen. These are *anyone's*
-calls, other users', other tabs' and agents', except this page's own, which it
-already knows about:
+For a virtual service, `svc.watch()` streams reports from the service as
+they happen: a tool sends one the moment its script passes a `WATCH`
+directive, keyed as the directive says. These are *anyone's* calls, other
+users', other tabs' and agents', except this page's own, which it already
+knows about. Task and proxied `api` services never report, so a watch on
+them stays quiet:
 
 ```js
 const w = svc.watch((ev) => {    // fn is the "watch" handler
-  // { tool: "add-item", key: 12 }       a task or virtual tool
-  // { method: "POST", fetch: "/v1/items" }  a fetch through the proxy
+  // { tool: "add-item", key: 12 }  a virtual tool's WATCH directive
   if (ev.tool === "add-item" && ev.key === currentList) refresh();
 });
 w.on("open", refresh);         // each (re)connect, the first too
@@ -311,9 +317,9 @@ w.on("error", console.error);  // the watch gave up for good
 // later: w.close();
 ```
 
-Only successful calls are reported. There are no arguments, bodies or query
-strings, just the tool name or the path, plus a key when the tool's `WATCH`
-directive computes one (see the virtual-services guide). It reconnects by
+A report is small: just the tool name, plus a key when the tool's `WATCH`
+directive computes one (see the virtual-services guide). There are no
+arguments, bodies or query strings. It reconnects by
 itself and renews an expired session once. Events missed while disconnected
 aren't replayed, so re-read on `"open"`. What `watch()` returns is an
 eventemitter3 EventEmitter, so `once`, `off` and the rest all work. Proxied

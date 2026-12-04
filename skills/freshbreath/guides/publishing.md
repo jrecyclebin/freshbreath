@@ -118,6 +118,12 @@ relative to the area's root, and `dir` narrows a call to one folder
   binary `new_text` (whole files only). Other files in the folder are left
   alone. Every path is checked before anything is written.
 - **`delete_app_file`** — `{ nonce, path, area? }` → `{ status: "deleted" }`.
+- **`deploy_app`** — `{ nonce, target, source? }` → `{ status: "deployed", route }`.
+  Copies one slot onto another, replacing the target entirely: `dev`→`staging`,
+  `dev`→`prod`, `staging`→`prod`, or `staging`→`dev` to restore Development
+  from what's live in Staging (`source` defaults to `"dev"`). Over HTTP:
+  `POST /api/apps/{nonce}/deploy` with `{ source, target }`. Admin+ or an app
+  member.
 
 `read_app_files` and `write_app_files` report each file on its own, so one bad
 file doesn't stop the rest — but if any file failed, the whole result is
@@ -131,6 +137,10 @@ Every tool above takes an optional `area`:
   the web server and copied to Staging/Production on deploy. (Note that
   only the web content has these slots - all data and services assigned to
   the app are shared between all the slots.)
+- **`"staging"` / **`"prod"`** — the deployed slots, readable through
+  `list_app_files`, `search_app_files` and `read_app_files` (read-only:
+  writes are refused with a note to edit Development and deploy — that's
+  what `deploy_app` is for).
 - **`"data"`** — private storage beside the web files that is **never served**
   and never deployed. Use it for things like user uploads. Replacing or
   deleting the web files leaves it alone; deleting the app removes it.

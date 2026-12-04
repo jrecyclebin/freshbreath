@@ -50,7 +50,7 @@ func TestCentralMCPToolsPerRole(t *testing.T) {
 	// Mirrors the HTTP routes in handler.go's requireAnyRole groups.
 	allAppTools := []string{
 		"list_apps", "get_app", "get_app_services", // all-roles
-		"list_app_files", "search_app_files", "read_app_files", "write_app_files", "delete_app_file", // all-roles
+		"list_app_files", "search_app_files", "read_app_files", "write_app_files", "delete_app_file", "deploy_app", // all-roles; writes and deploys gated per call
 	}
 	// get_app_members is admin+ with the other member tools: the roster is
 	// not shown to members, on MCP any more than in the panel.

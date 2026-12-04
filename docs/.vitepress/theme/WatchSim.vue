@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// Advanced 2: two pages watching one service. A call that changes something
-// sends an event; pages showing that list refresh. Take the WATCH lines out
-// and every call is reported, reads included, which is how a page that
-// refreshes on events ends up refreshing forever.
+// Advanced 2: two pages watching one service. A tool that changes something
+// reports the moment its script passes a WATCH directive; pages showing
+// that list refresh. Take the WATCH lines out and nothing is reported —
+// no directive, no news, however much changes.
 import { reactive, ref } from 'vue'
 import { useBeat, BrowserFrame } from './kit'
 
@@ -13,20 +13,18 @@ const windows = reactive([
   { who: 'Dana’s phone', icon: '📱', list: 12, items: ['Milk', 'Eggs'], draft: '', flash: 0, watching: true }
 ])
 const directives = ref(true)
-const events = ref<{ text: string, hot?: boolean }[]>([])
-const burst = ref(0)
-const looped = ref(false)
-const seen = reactive({ live: false, ignored: false, loop: false })
+const events = ref<{ text: string }[]>([])
+const seen = reactive({ live: false, ignored: false, silent: false })
 const beat = useBeat()
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function check() {
-  if (seen.live && seen.ignored && seen.loop) beat.pass('Live updates, understood')
+  if (seen.live && seen.ignored && seen.silent) beat.pass('Live updates, understood')
 }
 
 function emit(ev: { tool: string, key?: number }, from: number) {
-  events.value.push({ text: JSON.stringify(ev), hot: burst.value > 3 })
+  events.value.push({ text: JSON.stringify(ev) })
   if (events.value.length > 40) events.value.shift()
   setTimeout(() => document.querySelector('.watch-sim .log')?.scrollTo({ top: 99999 }), 0)
   windows.forEach((w, i) => {
@@ -40,7 +38,7 @@ function emit(ev: { tool: string, key?: number }, from: number) {
   check()
 }
 
-// A tool call. Reads report themselves only when the file has no WATCH lines.
+// A tool call. Only a WATCH directive makes a call report itself.
 async function call(tool: 'add-item' | 'list-items', i: number) {
   await wait(260)
   const w = windows[i]
@@ -48,23 +46,14 @@ async function call(tool: 'add-item' | 'list-items', i: number) {
     db[w.list].push(w.draft.trim() || 'Thing ' + (db[w.list].length + 1))
     w.draft = ''
     w.items = [...db[w.list]]
-    emit(directives.value ? { tool, key: w.list } : { tool }, i)
+    if (directives.value) emit({ tool, key: w.list }, i)
+    else if (i === 1) { seen.silent = true; check() }
   } else {
     w.items = [...db[w.list]]
-    if (!directives.value) {
-      if (++burst.value > 14) {
-        looped.value = true
-        seen.loop = true
-        check()
-        return
-      }
-      emit({ tool }, i)
-    }
   }
 }
 
 function refresh(i: number, from: number) {
-  if (looped.value) return
   const w = windows[i]
   w.flash++
   if (i === 0 && from === 1) seen.live = true
@@ -72,8 +61,6 @@ function refresh(i: number, from: number) {
 }
 
 function add(i: number) {
-  burst.value = 0
-  looped.value = false
   call('add-item', i)
 }
 
@@ -83,8 +70,6 @@ function switchList(i: number) {
 
 function toggleDirectives() {
   directives.value = !directives.value
-  looped.value = false
-  burst.value = 0
 }
 </script>
 
@@ -131,17 +116,16 @@ SELECT name FROM items
   WHERE list_id = $list_id</pre>
           <div class="log">
             <div class="dim">events from /service/watch</div>
-            <div v-for="(e, k) in events" :key="k" :class="{ hl: e.hot }">{{ e.text }}</div>
+            <div v-for="(e, k) in events" :key="k">{{ e.text }}</div>
           </div>
         </div>
       </div>
-      <div v-if="looped" class="verdict bad pop">🔥 Feedback loop! Each refresh calls <code>list-items</code>, which is reported because the file has no WATCH lines, which makes every page refresh again… The sim pulled the plug. Put the WATCH line back.</div>
     </div>
     <ul class="quests">
       <li class="quests-head">Quests</li>
       <li :class="{ got: seen.live }">Add an item on Dana’s phone. Watch your laptop update by itself.</li>
       <li :class="{ got: seen.ignored }">Switch Dana to Hardware and add there. Your laptop shows Groceries, so it ignores the event.</li>
-      <li :class="{ got: seen.loop }">Untick “WATCH lines in the file” and add an item. Uh-oh.</li>
+      <li :class="{ got: seen.silent }">Untick “WATCH lines in the file” and add an item. Silence — no directive, no report, so your laptop never hears about it.</li>
     </ul>
   </div>
 </template>

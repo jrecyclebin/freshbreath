@@ -1431,27 +1431,17 @@ func (s *Server) handleServiceProxy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 
 	flw := &flushWriter{w: w}
-	_, copyErr := io.Copy(flw, resp.Body)
-
-	// A finished, successful fetch is news to the service's watchers: the
-	// method and the path under the service, never the query or a body.
-	// A proxied MCP service is all POSTs to one URL, so it reports nothing.
-	if copyErr == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 && svc.Descriptor.Type == "api" {
-		path := "/" + strings.TrimLeft(strings.TrimPrefix(r.URL.Path, "/service/"+idStr+"/"), "/")
-		s.reportServiceCall(svc.ID, r.Header.Get("X-Frbr-Client"), serviceWatchEvent{Method: r.Method, Fetch: path})
-	}
+	_, _ = io.Copy(flw, resp.Body)
 }
 
 // ── Service watch ───────────────────────────────────────────────────
 
-// serviceWatchEvent is one completed call on a service as its watchers see
-// it: a tool's name (with its WATCH key, when the directive had one), or a
-// proxied fetch's method and path. Never arguments, query strings or bodies.
+// serviceWatchEvent is one report a service's watchers see: a virtual
+// tool's name, with its WATCH key when the directive had one. Never
+// arguments, results, queries or bodies.
 type serviceWatchEvent struct {
-	Tool   string      `json:"tool,omitempty"`
-	Key    interface{} `json:"key,omitempty"`
-	Method string      `json:"method,omitempty"`
-	Fetch  string      `json:"fetch,omitempty"`
+	Tool string      `json:"tool,omitempty"`
+	Key  interface{} `json:"key,omitempty"`
 }
 
 // watchService subscribes to a service's completed calls, except those
@@ -1497,11 +1487,12 @@ func (s *Server) reportServiceCall(id int64, from string, ev serviceWatchEvent) 
 	}
 }
 
-// handleServiceWatch streams a service's completed calls as SSE: tool
-// calls on task and virtual services (from /service/call, the MCP mount and
-// resumed elicitations alike) and successful fetches through the proxy of
-// an api service. Watchers see every caller's calls but their own page's:
-// a page names itself with X-Frbr-Client, here and on its calls.
+// handleServiceWatch streams a service's reports as SSE: virtual tools
+// passing a WATCH directive (from /service/call, the MCP mount and resumed
+// elicitations alike), reported the moment the run passes it. Task and api
+// services report nothing — no directive, no news. Watchers see every
+// caller's calls but their own page's: a page names itself with
+// X-Frbr-Client, here and on its calls.
 // An app's own service is addressed by the negative ID its logins report.
 // Like /db/watch it is forward-only: no ids, no replay.
 func (s *Server) handleServiceWatch(w http.ResponseWriter, r *http.Request) {
@@ -2022,7 +2013,6 @@ func (s *Server) handleTaskExec(w http.ResponseWriter, r *http.Request, svc *db.
 		http.Error(w, text, http.StatusInternalServerError)
 		return
 	}
-	s.reportServiceCall(svc.ID, r.Header.Get("X-Frbr-Client"), serviceWatchEvent{Tool: task.Name})
 	w.Header().Set("Content-Type", "application/json")
 	// A script's stdout is the result: sent as JSON when it is JSON,
 	// string-wrapped when it isn't — the same output toolOutput() used
@@ -2725,11 +2715,17 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
-	var req db.ServiceUpdate
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
+	var req db.ServiceUpdate
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+	req.Descriptor = defaultProxied(req.Descriptor, descriptorSetsProxied(body))
 
 	svc, err := s.coreCreateService(userFromContext(r.Context()), req.Name, req.URL, req.Descriptor, req.ProtectedBy, req.ActsAs)
 	if err != nil {
@@ -2804,11 +2800,17 @@ func (s *Server) handleServiceDetail(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(svc)
 	case http.MethodPut:
-		var req db.ServiceUpdate
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
 			http.Error(w, "Invalid JSON", http.StatusBadRequest)
 			return
 		}
+		var req db.ServiceUpdate
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			return
+		}
+		req.Descriptor = defaultProxied(req.Descriptor, descriptorSetsProxied(body))
 		if err := s.coreUpdateService(userFromContext(r.Context()), serviceID, req.Name, req.URL, req.Descriptor, req.ProtectedBy, req.ActsAs); err != nil {
 			writeErr(w, err)
 			return

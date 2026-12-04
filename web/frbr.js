@@ -1163,9 +1163,10 @@ export class ServiceProxy {
   }
 
   /**
-   * Watch this service's completed calls, by anyone but this page, as they
-   * happen. The stream opens now and reconnects on its own until close().
-   * @param {Function} [onWatch] — a "watch" handler, given each call
+   * Watch this service, by anyone but this page: a virtual tool's WATCH
+   * directive as the run passed it, nothing else (task and api services
+   * stay quiet). The stream opens now and reconnects on its own until close().
+   * @param {Function} [onWatch] — a "watch" handler, given each report
    * @returns {ServiceWatch}
    */
   watch(onWatch) {
@@ -1212,10 +1213,10 @@ export class ServiceProxy {
  *
  *   "open"  — each (re)connect, the first one included. Events missed
  *             while disconnected are gone, so load (or reload) data here.
- *   "watch" — a completed call: `{tool, key?}` for a task or virtual tool
- *             (key is a WATCH directive's result), or `{method, fetch}` for
- *             a fetch through the proxy (the path under the service, no
- *             query). Agents' calls over MCP always arrive.
+ *   "watch" — a report: `{tool, key?}` — a virtual tool's WATCH directive
+ *             as the run passed it (key is the directive's result). Only
+ *             virtual tools with a directive report; task and api services
+ *             stay silent. Agents' calls over MCP always arrive.
  *   "error" — the watch gave up (refused, or a login renewal didn't help).
  */
 export class ServiceWatch extends EventEmitter {
