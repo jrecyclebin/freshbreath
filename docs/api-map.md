@@ -191,7 +191,7 @@ Refresh tokens may arrive in the form body (CLI/MCP) or the HttpOnly
 
 | Route | Method | Description |
 |---|---|---|
-| `/api/services` | GET/POST | List / create (descriptors per kind; core gates writes) |
+| `/api/services` | GET/POST | List / create (descriptors per kind; core gates writes). mcp/api descriptors default to proxied — send `"proxied": false` to opt out |
 | `/api/services/{id}` | GET/PUT/DELETE | Detail / update / delete |
 | `/api/services/{id}/apps` | GET | Apps using this service |
 | `/api/services/{id}/members` | GET/PUT | admin+ — users trusted with the service file (Member/Read-only accounts; rewrites prune the rest) |

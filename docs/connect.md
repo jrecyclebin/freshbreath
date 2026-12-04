@@ -68,7 +68,8 @@ Read the Fresh Breath services guide. Then add the GitHub API (https://api.githu
 A **proxied** service is called through Fresh Breath (`/service/{id}/…`),
 which adds the right credential on the way out and gets around CORS. An
 OAuth MCP server like Notion only works proxied. Unproxied calls go straight
-from the browser.
+from the browser. mcp and api services are proxied by default — say
+"unproxied" if you want the direct route.
 :::
 
 ## Fill in your setup

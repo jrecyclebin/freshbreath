@@ -30,6 +30,11 @@ don't have to be a member to *use* the app, just to maintain it.)
 - **ssh** — every server has exactly one SSH service (URL `ssh://`) for
   connecting to remote machines.
 
+**api** and **mcp** services default to being **proxied**: their calls route
+through Fresh Breath, which attaches the right credential on the way out and
+dodges CORS. That's the common case; an admin can still opt a service out
+(proxied off) to let callers reach it directly with their own creds.
+
 ## How auth works
 
 A service has two auth slots that point at an **auth record** — a credential or

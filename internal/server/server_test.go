@@ -1251,10 +1251,17 @@ func createApp(t *testing.T, srv *Server, name string) string {
 
 func registerService(t *testing.T, srv *Server, name, serviceURL string, descriptor db.ServiceDescriptor) string {
 	t.Helper()
+	// The proxied key is always explicit, so a false survives the
+	// proxied-by-default rule on create and tests read as written.
+	desc := map[string]interface{}{}
+	if b, err := json.Marshal(descriptor); err == nil {
+		json.Unmarshal(b, &desc)
+	}
+	desc["proxied"] = descriptor.Proxied
 	body, _ := json.Marshal(map[string]interface{}{
 		"name":       name,
 		"url":        serviceURL,
-		"descriptor": descriptor,
+		"descriptor": desc,
 	})
 	rr := testRequest(t, srv, "POST", "/api/services", bytes.NewReader(body), nil)
 	if rr.Code != 200 {

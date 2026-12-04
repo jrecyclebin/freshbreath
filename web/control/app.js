@@ -3068,6 +3068,7 @@ function ServiceFormFields({ form, setForm, auth, adminAuthID, onCreateGate, typ
   const setType = (t) => {
     const d = {...form.descriptor, type: t};
     if (t === 'tasks' || t === 'virtual') delete d.proxied;
+    else if (d.proxied === undefined) d.proxied = true; // mcp/api default to proxied
     if (t !== 'virtual') { delete d.database_target; delete d.database_name; }
     setForm(f=>({...f, descriptor: d}));
   };
@@ -3175,7 +3176,7 @@ function ServicePage({ session, serviceId, isNew, services, auth, adminAuthID, a
   const { user } = useAuth();
   const { isAdmin } = useRoles();
   const service = isNew ? null : services.find(s => String(s.id) === String(serviceId));
-  const [form, setForm] = useState({name:'',url:'',descriptor:{type:'mcp',proxied:false},protected_by:null,acts_as:null});
+  const [form, setForm] = useState({name:'',url:'',descriptor:{type:'mcp',proxied:true},protected_by:null,acts_as:null});
   const [members, setMembers] = useState([]);
   const [tools, setTools] = useState([]);
   const [toolsLoading, setToolsLoading] = useState(false);
@@ -3191,7 +3192,7 @@ function ServicePage({ session, serviceId, isNew, services, auth, adminAuthID, a
       name:service.name, url:service.url, descriptor:{...service.descriptor},
       protected_by:service.protected_by ?? null, acts_as:service.acts_as ?? null,
     });
-    else setForm({name:'',url:'',descriptor:{type:'mcp',proxied:false},protected_by:null,acts_as:null});
+    else setForm({name:'',url:'',descriptor:{type:'mcp',proxied:true},protected_by:null,acts_as:null});
     setMembers(service?.members || []);
   },[service ? service.id : null, isNew]); // eslint-disable-line react-hooks/exhaustive-deps
 

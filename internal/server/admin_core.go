@@ -8,6 +8,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -720,6 +721,29 @@ func checkServiceName(name string) error {
 // directory on every platform we run on.
 func safeFileName(name string) bool {
 	return name != "" && name[0] != '.' && !strings.ContainsAny(name, "/\\\x00")
+}
+
+// descriptorSetsProxied reports whether a raw service create/update body's
+// descriptor carries an explicit "proxied" key.
+func descriptorSetsProxied(body []byte) bool {
+	var probe struct {
+		Descriptor *struct {
+			Proxied *bool `json:"proxied"`
+		} `json:"descriptor"`
+	}
+	json.Unmarshal(body, &probe)
+	return probe.Descriptor != nil && probe.Descriptor.Proxied != nil
+}
+
+// defaultProxied turns on proxied for an mcp or api descriptor whose JSON
+// left the key out: routing calls through Fresh Breath is the common case,
+// and unproxied stays available by sending "proxied": false. explicit is
+// whether the caller's descriptor carried a proxied key at all.
+func defaultProxied(d db.ServiceDescriptor, explicit bool) db.ServiceDescriptor {
+	if !explicit && (d.Type == "mcp" || d.Type == "api") {
+		d.Proxied = true
+	}
+	return d
 }
 
 func (s *Server) coreCreateService(actor *db.User, name, url string, d db.ServiceDescriptor, protectedBy, actsAs *int64) (*db.Service, error) {

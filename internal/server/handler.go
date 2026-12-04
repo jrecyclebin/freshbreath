@@ -2715,11 +2715,17 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateService(w http.ResponseWriter, r *http.Request) {
-	var req db.ServiceUpdate
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)
 		return
 	}
+	var req db.ServiceUpdate
+	if err := json.Unmarshal(body, &req); err != nil {
+		http.Error(w, "Invalid JSON", http.StatusBadRequest)
+		return
+	}
+	req.Descriptor = defaultProxied(req.Descriptor, descriptorSetsProxied(body))
 
 	svc, err := s.coreCreateService(userFromContext(r.Context()), req.Name, req.URL, req.Descriptor, req.ProtectedBy, req.ActsAs)
 	if err != nil {
@@ -2794,11 +2800,17 @@ func (s *Server) handleServiceDetail(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(svc)
 	case http.MethodPut:
-		var req db.ServiceUpdate
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
 			http.Error(w, "Invalid JSON", http.StatusBadRequest)
 			return
 		}
+		var req db.ServiceUpdate
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			return
+		}
+		req.Descriptor = defaultProxied(req.Descriptor, descriptorSetsProxied(body))
 		if err := s.coreUpdateService(userFromContext(r.Context()), serviceID, req.Name, req.URL, req.Descriptor, req.ProtectedBy, req.ActsAs); err != nil {
 			writeErr(w, err)
 			return

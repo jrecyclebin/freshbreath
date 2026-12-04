@@ -65,7 +65,7 @@ func argAuthID(args map[string]interface{}, key string) (id *int64, present bool
 // used to live here moved out to auth records.
 var serviceDescriptorSchema = map[string]interface{}{
 	"type":            map[string]interface{}{"type": "string", "description": "Service type: mcp, api, tasks, virtual, ssh"},
-	"proxied":         map[string]interface{}{"type": "boolean", "description": "Route calls through Fresh Breath rather than direct from the browser"},
+	"proxied":         map[string]interface{}{"type": "boolean", "description": "Route calls through Fresh Breath rather than direct from the browser. Default: true for mcp and api services (send false to let callers reach the service directly with their own creds)"},
 	"database_target": map[string]interface{}{"type": "string", "description": "virtual only: '' (each app's own), 'global', or 'app:<nonce>'"},
 	"database_name":   map[string]interface{}{"type": "string", "description": "virtual only: which database SQL steps run against"},
 }
@@ -1421,6 +1421,8 @@ func (s *Server) registerServiceTools(mcps *mcp.Server, role string) {
 		if raw, ok := args["descriptor"].(map[string]interface{}); ok {
 			descBytes, _ := json.Marshal(raw)
 			json.Unmarshal(descBytes, &desc)
+			_, explicit := raw["proxied"]
+			desc = defaultProxied(desc, explicit)
 		}
 
 		protectedBy, _ := argAuthID(args, "protected_by")

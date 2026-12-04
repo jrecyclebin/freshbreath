@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -140,5 +143,90 @@ func TestOIDCBeginAuthOfflineAccess(t *testing.T) {
 	}
 	if got.Get("prompt") != "consent" {
 		t.Errorf("prompt = %q, want consent", got.Get("prompt"))
+	}
+}
+
+// mcp and api services default to proxied: the common case. The default is
+// presence-aware — "proxied": false still opts out — at every entry point
+// that parses a descriptor from caller JSON (HTTP create/update, MCP create).
+func TestServiceProxiedDefault(t *testing.T) {
+	srv := newTestServer(t)
+	admin := &db.User{ID: 1, Role: "Superuser"}
+
+	// MCP create_service: descriptor without a proxied key comes back
+	// proxied.
+	res := callCentralTool(t, srv, "create_service", map[string]interface{}{
+		"name":       "mcp-no-key",
+		"url":        "https://mcp.example.com/mcp",
+		"descriptor": map[string]interface{}{"type": "mcp"},
+	})
+	if res.IsError {
+		t.Fatalf("create_service: %s", toolResultText(t, res))
+	}
+	var created struct {
+		Descriptor db.ServiceDescriptor `json:"descriptor"`
+	}
+	json.Unmarshal([]byte(toolResultText(t, res)), &created)
+	if !created.Descriptor.Proxied {
+		t.Errorf("create_service without proxied key: descriptor = %+v, want proxied", created.Descriptor)
+	}
+
+	// MCP create_service: an explicit false stays false. (The marshaled
+	// descriptor omits a false proxied, so this parse starts from zero.)
+	res = callCentralTool(t, srv, "create_service", map[string]interface{}{
+		"name":       "mcp-off",
+		"url":        "https://mcp2.example.com/mcp",
+		"descriptor": map[string]interface{}{"type": "mcp", "proxied": false},
+	})
+	if res.IsError {
+		t.Fatalf("create_service: %s", toolResultText(t, res))
+	}
+	var createdOff struct {
+		Descriptor db.ServiceDescriptor `json:"descriptor"`
+	}
+	json.Unmarshal([]byte(toolResultText(t, res)), &createdOff)
+	if createdOff.Descriptor.Proxied {
+		t.Errorf("create_service with proxied:false: descriptor = %+v, want unproxied", createdOff.Descriptor)
+	}
+
+	// HTTP POST /api/services: absent key defaults to proxied, explicit
+	// false stays false.
+	for _, c := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"api-no-key", `{"name":"api-no-key","url":"https://api.example.com","descriptor":{"type":"api"}}`, true},
+		{"api-off", `{"name":"api-off","url":"https://api2.example.com","descriptor":{"type":"api","proxied":false}}`, false},
+	} {
+		rr := requestAs(t, srv, admin, http.MethodPost, "/api/services", c.body)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body=%q", c.name, rr.Code, rr.Body.String())
+		}
+		var svc db.Service
+		if err := json.Unmarshal(rr.Body.Bytes(), &svc); err != nil {
+			t.Fatalf("%s: parse: %v", c.name, err)
+		}
+		if svc.Descriptor.Proxied != c.want {
+			t.Errorf("%s: proxied = %v, want %v", c.name, svc.Descriptor.Proxied, c.want)
+		}
+	}
+
+	// HTTP PUT /api/services/{id}: same default when the descriptor omits
+	// the key.
+	svc, err := srv.store.GetServiceByName("mcp-off")
+	if err != nil {
+		t.Fatalf("GetServiceByName: %v", err)
+	}
+	rr := requestAs(t, srv, admin, http.MethodPut, "/api/services/"+strconv.FormatInt(svc.ID, 10),
+		`{"name":"mcp-off","url":"https://mcp2.example.com/mcp","descriptor":{"type":"mcp"}}`)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("update: status = %d, body=%q", rr.Code, rr.Body.String())
+	}
+	svc, err = srv.store.GetServiceByName("mcp-off")
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if !svc.Descriptor.Proxied {
+		t.Errorf("update without proxied key: descriptor = %+v, want proxied", svc.Descriptor)
 	}
 }
