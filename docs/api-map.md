@@ -90,10 +90,10 @@ superuser so an agent can bootstrap the server.
 | `delete_app` | admin+ | Delete |
 | `get_app_members` / `set_app_members` | admin+ / admin+ | Member list (Member/Read-only accounts only; non-members are pruned on rewrite) |
 | `get_app_services` / `set_app_services` | admin+ / all (read) | Which services an app may use |
-| `list_app_files` | all | `{nonce, area: web\|data, dir?, search?}` |
+| `list_app_files` | all | `{nonce, area: web\|staging\|prod\|data, dir?, search?}` |
 | `search_app_files` | all | Grep app files (regex, `ignore_case`, `area`, `dir`) |
-| `read_app_files` | all | Read files (`files`: paths or `{path, offset, limit}`); `transport: inline` or `http` (act-token URLs) |
-| `write_app_files` | admin+ (or app member) | Write/patch files under `dir` (`files`: `{path, new_text, old_text, encoding}`); `transport: inline` or `http` |
+| `read_app_files` | all | Read files (`files`: paths or `{path, offset, limit}`); `transport: inline` or `http` (act-token URLs). `area` may be a deployed slot (`staging`/`prod`, read-only) |
+| `write_app_files` | admin+ (or app member) | Write/patch files under `dir` (`files`: `{path, new_text, old_text, encoding}`); `transport: inline` or `http`; deployed slots refused |
 | `delete_app_file` | admin+ | Delete |
 
 **Service tools** (`registerServiceTools`): `list_services`, `get_service`,
@@ -181,11 +181,12 @@ Refresh tokens may arrive in the form body (CLI/MCP) or the HttpOnly
 | `/api/apps/{nonce}/environment` | PUT | admin+, Member of the app | `PUT {environment}` (`Development`, `Staging` or `Production`): the slot the bare app URL serves |
 | `/api/apps/{nonce}/web[/<path>]` | GET/PUT/POST/DELETE | any canAccessApp | Web files. GET = folder listing `{files}` (`?search=`) or file bytes; PUT = replace a file; POST = multipart upload replacing the folder (bare = whole slot; 100 MB cap); DELETE = a file, or bare = clear the slot |
 | `/api/apps/{nonce}/data[/<path>]` | GET/PUT/POST/DELETE | any canAccessApp | Private (unhosted) files, as `/web` but POST adds to the folder and there's no bare DELETE; GET served with `CSP: sandbox`, `nosniff` |
+| `/api/apps/{nonce}/staging[/<path>]`, `/prod[/<path>]` | GET | any canAccessApp | The deployed slots, read-only: GET = folder listing or file bytes; writes are refused — edit Development and deploy |
 | `/api/apps/{nonce}/download` | GET | any canAccessApp | The dev slot as a zip |
 | `/api/apps/{nonce}/service/files` or `/tools` | GET etc. | any canAccessApp | The app's own virtual service (files = definition; tools = summaries) |
 | `/api/apps/{nonce}/db` | GET/POST | any-auth (gate is `gateDBTarget`) | List / query the app's databases |
 | `/api/apps/{nonce}/deploy` | POST | any canAccessApp | `{source: dev\|staging, target: staging\|prod}` → copy slot, returns route |
-| `/api/apps/search` | GET | any | `?pattern=<regex>&nonce=&area=web\|data&dir=&ignore_case=` |
+| `/api/apps/search` | GET | any | `?pattern=<regex>&nonce=&area=web\|staging\|prod\|data&dir=&ignore_case=` |
 
 ### Services
 

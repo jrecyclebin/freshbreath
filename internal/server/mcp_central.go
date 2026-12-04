@@ -326,15 +326,21 @@ func (s *Server) mintActFileURL(user *db.User, method, pathQuery string) (string
 	return s.config.PublicBaseURL + "/api/act/" + tok, nil
 }
 
-// appFileAreaDescription documents the area argument shared by the app file tools.
-const appFileAreaDescription = "Optional file area: \"web\" (default) is the Development slot the web server hosts; \"data\" is private storage (e.g. user uploads) that is never served over the web."
+// appFileAreaDescription documents the area argument shared by the read-only
+// app file tools: the deployed slots are readable too.
+const appFileAreaDescription = "Optional file area: \"web\" (default) is the Development slot the web server hosts; \"data\" is private storage (e.g. user uploads) that is never served over the web; \"staging\" and \"prod\" are the deployed slots — readable, but written only by a deploy."
+
+// appWritableAreaDescription documents the area argument on the tools that
+// write: the deployed slots are a deploy's to fill.
+const appWritableAreaDescription = "Optional file area: \"web\" (default) or \"data\". The deployed slots (\"staging\", \"prod\") are read-only — a deploy writes them; edit Development and deploy."
 
 // appDirDescription documents the dir argument shared by the app file tools.
 const appDirDescription = "Optional folder inside the area (e.g. \"blog/2026\") to narrow to; omit for the area's root."
 
 // appFileActPath builds the act-token target path for an app file:
-// /api/apps/{nonce}/{web|data}/<relpath>, each path segment escaped. An
-// empty area means web.
+// /api/apps/{nonce}/{area}/<relpath> — area is one of the appFileAreas
+// (web, staging, prod, data), each path segment escaped. An empty area
+// means web.
 func appFileActPath(nonce, area, filePath string) string {
 	if area == "" {
 		area = "web"
@@ -842,12 +848,12 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 	// list_app_files
 	mcps.AddTool(&mcp.Tool{
 		Name:        "list_app_files",
-		Description: "List an app's files (path + size) in its web or data area, or in one folder of it. Paths are relative to the area's root. Empty if nothing is there. Optionally search file paths and contents.",
+		Description: "List an app's files (path + size) in its web, staging, prod or data area, or in one folder of it. Paths are relative to the area's root. Empty if nothing is there. Optionally search file paths and contents.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"nonce":  map[string]interface{}{"type": "string", "description": "App nonce"},
-				"area":   map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appFileAreaDescription},
+				"area":   map[string]interface{}{"type": "string", "enum": []string{"web", "staging", "prod", "data"}, "description": appFileAreaDescription},
 				"dir":    map[string]interface{}{"type": "string", "description": appDirDescription},
 				"search": map[string]interface{}{"type": "string", "description": "Optional term to filter by path or content (case-insensitive)"},
 			},
@@ -874,13 +880,13 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 	// search_app_files
 	mcps.AddTool(&mcp.Tool{
 		Name:        "search_app_files",
-		Description: "Search app files (web area by default, or data) like grep/rg: returns each matching line with its path and 1-based line number. Omit nonce to search every app you can access. Binary files are skipped, long lines are clipped around the match, and results stop at 500 matches (truncated:true).",
+		Description: "Search app files (web area by default, but also the deployed staging/prod slots or data) like grep/rg: returns each matching line with its path and 1-based line number. Omit nonce to search every app you can access. Binary files are skipped, long lines are clipped around the match, and results stop at 500 matches (truncated:true).",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"pattern":     map[string]interface{}{"type": "string", "description": "Regular expression (RE2 syntax) matched against each line"},
 				"nonce":       map[string]interface{}{"type": "string", "description": "Optional app nonce; omit to search all your apps"},
-				"area":        map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appFileAreaDescription},
+				"area":        map[string]interface{}{"type": "string", "enum": []string{"web", "staging", "prod", "data"}, "description": appFileAreaDescription},
 				"dir":         map[string]interface{}{"type": "string", "description": appDirDescription},
 				"ignore_case": map[string]interface{}{"type": "boolean", "description": "Optional case-insensitive match"},
 			},
@@ -908,12 +914,12 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 	// read_app_files
 	mcps.AddTool(&mcp.Tool{
 		Name:        "read_app_files",
-		Description: "Read one or more files (all or part of each) from an app's web or data area. Each result carries its path and either content, an http url, or an error. Valid UTF-8 content is returned as a string; binary content is returned base64-encoded (encoding:\"base64\"). With transport:\"inline\", whole-file reads over 10 KB auto-escape to an http URL — pass offset/limit to read in chunks, or set transport:\"http\" up front.",
+		Description: "Read one or more files (all or part of each) from an app's web, staging, prod or data area. Each result carries its path and either content, an http url, or an error. Valid UTF-8 content is returned as a string; binary content is returned base64-encoded (encoding:\"base64\"). With transport:\"inline\", whole-file reads over 10 KB auto-escape to an http URL — pass offset/limit to read in chunks, or set transport:\"http\" up front.",
 		InputSchema: map[string]interface{}{
 			"type": "object",
 			"properties": map[string]interface{}{
 				"nonce": map[string]interface{}{"type": "string", "description": "App nonce"},
-				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appFileAreaDescription},
+				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "staging", "prod", "data"}, "description": appFileAreaDescription},
 				"files": map[string]interface{}{
 					"type":        "array",
 					"description": "Files to read: each a path relative to the area's root, or {path, offset, limit}",
@@ -968,7 +974,7 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 			"type": "object",
 			"properties": map[string]interface{}{
 				"nonce": map[string]interface{}{"type": "string", "description": "App nonce"},
-				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appFileAreaDescription},
+				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appWritableAreaDescription},
 				"dir":   map[string]interface{}{"type": "string", "description": "Optional folder inside the area (e.g. \"blog/2026\"); file paths are relative to it."},
 				"files": map[string]interface{}{
 					"type":        "array",
@@ -1007,6 +1013,11 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 			return mcpToolError("%v", err), nil
 		}
 		if _, err := s.appFileDir(nonce, area); err != nil {
+			return mcpToolError("%v", err), nil
+		}
+		// Refuse a deployed slot up front, so the http transport doesn't mint
+		// URLs that would only fail at dispatch.
+		if err := appFileWritable(area); err != nil {
 			return mcpToolError("%v", err), nil
 		}
 
@@ -1087,7 +1098,7 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 			"properties": map[string]interface{}{
 				"nonce": map[string]interface{}{"type": "string", "description": "App nonce"},
 				"path":  map[string]interface{}{"type": "string", "description": "File path relative to the area's root"},
-				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appFileAreaDescription},
+				"area":  map[string]interface{}{"type": "string", "enum": []string{"web", "data"}, "description": appWritableAreaDescription},
 			},
 			"required": []string{"nonce", "path"},
 		},

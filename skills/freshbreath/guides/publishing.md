@@ -131,6 +131,9 @@ Every tool above takes an optional `area`:
   the web server and copied to Staging/Production on deploy. (Note that
   only the web content has these slots - all data and services assigned to
   the app are shared between all the slots.)
+- **`"staging"` / **`"prod"`** — the deployed slots, readable through
+  `list_app_files`, `search_app_files` and `read_app_files` (read-only:
+  writes are refused with a note to edit Development and deploy).
 - **`"data"`** — private storage beside the web files that is **never served**
   and never deployed. Use it for things like user uploads. Replacing or
   deleting the web files leaves it alone; deleting the app removes it.
