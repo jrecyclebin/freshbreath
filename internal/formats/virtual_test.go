@@ -2788,9 +2788,9 @@ HTTP 200
 }
 
 // TestWatchDirective pins WATCH: bare or with a key expression, evaluated
-// in place like an assert (scope passes through), reported only when the
-// run succeeds, and only for watched tools once any tool in the service
-// has a WATCH. A service with none reports every call, keyless.
+// in place like an assert (scope passes through), reported the moment the
+// run passes it — so a later failure doesn't un-report — and nothing is
+// reported without a WATCH directive, on any tool in the service.
 func TestWatchDirective(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -2859,21 +2859,22 @@ HTTP 200
 		t.Fatalf("list-items: err %v, events %+v", err, got)
 	}
 
-	// A failed run reports nothing, even past its WATCH.
-	if _, err := run(tools, "break"); err == nil || len(got) != 0 {
+	// A run that fails after its WATCH has already reported: the event
+	// went out the moment the run passed the directive.
+	if _, err := run(tools, "break"); err == nil || len(got) != 1 || got[0] != (event{"break", "never"}) {
 		t.Fatalf("break: err %v, events %+v", err, got)
 	}
 
-	// A service with no WATCH at all reports every call, keyless.
+	// A service with no WATCH at all reports nothing, on any call.
 	plain := []VirtualTool{tools[1]}
-	if _, err := run(plain, "list-items"); err != nil || len(got) != 1 || got[0] != (event{"list-items", nil}) {
+	if _, err := run(plain, "list-items"); err != nil || len(got) != 0 {
 		t.Fatalf("unwatched service: err %v, events %+v", err, got)
 	}
 }
 
-// TestWatchAcrossElicitation pins that a suspended run carries the WATCH
-// keys it gathered before the suspended step, and that the resumed step's
-// own WATCH (its pre-block re-runs on resume) is counted once.
+// TestWatchAcrossElicitation pins that a WATCH fires when the run passes
+// it, before the elicitation that suspends the step — and that the
+// resumed step's pre-block, which re-runs, doesn't fire it a second time.
 func TestWatchAcrossElicitation(t *testing.T) {
 	file := `[ask] Ask twice, watching along the way.
 
@@ -2900,9 +2901,6 @@ FORM Step two?
 		if !errors.As(err, &susp) {
 			t.Fatalf("want suspension, got %v", err)
 		}
-		if len(got) != 0 {
-			t.Fatalf("a suspended run reported %v", got)
-		}
 		return susp.Susp
 	}
 	answer := func(s *Suspension, field string) *ResumeState {
@@ -2911,16 +2909,23 @@ FORM Step two?
 		return rs
 	}
 
+	// The first run passes "first" before its form suspends: reported now,
+	// not when the call eventually finishes.
 	first := suspend(nil)
+	if fmt.Sprint(got) != "[first]" {
+		t.Fatalf("after first suspension: events %v, want [first]", got)
+	}
+	// The resume re-runs the first step's pre-block without re-reporting
+	// "first", then passes "second" before the second form suspends.
 	second := suspend(answer(first, "a"))
-	if fmt.Sprint(second.Watched) != "[first]" {
-		t.Fatalf("second suspension carries %v, want [first]", second.Watched)
+	if fmt.Sprint(got) != "[first second]" {
+		t.Fatalf("after second suspension: events %v, want [first second]", got)
 	}
 	if _, err := ExecuteVirtualTool(http.DefaultClient, tools, "ask", nil, VirtualAuth{}, nil, &ExecContext{Hooks: hooks, Resume: answer(second, "b")}); err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(got) != "[first second]" {
-		t.Fatalf("events = %v, want [first second]", got)
+		t.Fatalf("events = %v, want [first second] (the resumed pre-block doesn't re-report)", got)
 	}
 }
 

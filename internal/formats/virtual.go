@@ -141,7 +141,7 @@ type VirtualStep struct {
 // a check (an assert, which passes its input through).
 type VirtualStmt struct {
 	Assign *string // bare variable name for "$x = expr"; nil for a bare expression
-	Watch  bool    // a WATCH directive: report this call to the service's watchers
+	Watch  bool    // a WATCH directive: report to the service's watchers at this point of the run
 	Expr   string  // jq expression
 }
 
@@ -434,10 +434,10 @@ func parseVirtualToolBody(tool *VirtualTool, lines []string) error {
 				step.Pre = append(step.Pre, VirtualStmt{Assign: &name, Expr: ex})
 				i = k
 			} else if line == "WATCH" || strings.HasPrefix(line, "WATCH ") {
-				// WATCH directive: marks the tool watched, so a successful
-				// call is reported to the service's watchers. An expression
-				// after it is evaluated here, like an assert, and its result
-				// rides along as the event's key. Scope passes through.
+				// WATCH directive: the run reports to the service's watchers
+				// the moment it passes the line. An expression after it is
+				// evaluated there, like an assert, and its result rides along
+				// as the event's key. Scope passes through.
 				expr, k := collectJQ(lines, i)
 				expr = strings.TrimSpace(strings.TrimPrefix(expr, "WATCH"))
 				// A WATCH key is broadcast to every watcher, so the caller's
@@ -1326,8 +1326,7 @@ type Suspension struct {
 	StepIdx       int
 	ElicitationID string // crypto-random; doubles as the MCP RequestState / ElicitationID
 	Elicit        ElicitRequest
-	Handoff       bool          // URL step as the final step with no shaping: no response is needed
-	Watched       []interface{} // WATCH keys gathered before StepIdx, reported once the run succeeds
+	Handoff       bool // URL step as the final step with no shaping: no response is needed
 }
 
 // ResumeState converts a suspension into a resumable state (response to be
@@ -1340,7 +1339,6 @@ func (susp *Suspension) ResumeState() *ResumeState {
 		Vars:     susp.Vars,
 		Scope:    susp.Scope,
 		StepIdx:  susp.StepIdx,
-		Watched:  susp.Watched,
 	}
 }
 
@@ -1386,7 +1384,6 @@ type ResumeState struct {
 	Vars     map[string]interface{}
 	Scope    map[string]interface{}
 	StepIdx  int
-	Watched  []interface{}
 	Response *ElicitResponse
 }
 
@@ -1408,10 +1405,11 @@ type VirtualHooks struct {
 	Seal func(plain string) (string, error)
 	Open func(sealed string) (string, error)
 
-	// Watch reports a successful call to the service's watchers, once per
-	// WATCH directive the run passed (key nil for a bare WATCH). A service
-	// with no WATCH directive anywhere reports every call, keyless. Failed
-	// and suspended runs report nothing. Nil means nobody is listening.
+	// Watch reports to the service's watchers the moment a run passes a
+	// WATCH directive (key nil for a bare WATCH) — before any later step,
+	// so placement is the author's control and a tool can report more than
+	// once. A run that passes no WATCH directive reports nothing; a resumed
+	// step's pre-block doesn't re-report. Nil means nobody is listening.
 	Watch func(tool string, key interface{})
 }
 
@@ -1448,36 +1446,7 @@ func ExecuteVirtualTool(httpClient *http.Client, tools []VirtualTool, toolName s
 	if rs != nil && rs.ToolName != "" && !strings.EqualFold(rs.ToolName, tool.Name) {
 		return nil, fmt.Errorf("resume state is for tool %q, not %q", rs.ToolName, toolName)
 	}
-	var watched []interface{}
-	if rs != nil {
-		watched = append(watched, rs.Watched...)
-	}
-	result, err := runVirtualTool(tool, httpClient, args, auth, sqlRunner, hooks, rs, &watched)
-	if err == nil && hooks != nil && hooks.Watch != nil {
-		if serviceWatches(tools) {
-			for _, key := range watched {
-				hooks.Watch(tool.Name, key)
-			}
-		} else {
-			hooks.Watch(tool.Name, nil)
-		}
-	}
-	return result, err
-}
-
-// serviceWatches reports whether any tool in a service carries a WATCH
-// directive. A service without one reports every call to its watchers.
-func serviceWatches(tools []VirtualTool) bool {
-	for _, t := range tools {
-		for _, st := range t.Steps {
-			for _, stmt := range st.Pre {
-				if stmt.Watch {
-					return true
-				}
-			}
-		}
-	}
-	return false
+	return runVirtualTool(tool, httpClient, args, auth, sqlRunner, hooks, rs)
 }
 
 // relativeURL reports whether a step's URL template is a path on this
@@ -1503,8 +1472,9 @@ func toolLeavesServer(tool *VirtualTool) bool {
 }
 
 // runVirtualTool is the executor core. Each WATCH directive it passes
-// appends its key to watched; the caller reports them if the run succeeds.
-func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]interface{}, auth VirtualAuth, sqlRunner SQLRunner, hooks *VirtualHooks, rs *ResumeState, watched *[]interface{}) (interface{}, error) {
+// reports to the service's watchers on the spot, before the next statement
+// runs — placement in the script is the author's control.
+func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]interface{}, auth VirtualAuth, sqlRunner SQLRunner, hooks *VirtualHooks, rs *ResumeState) (interface{}, error) {
 	vars := make(map[string]interface{})
 	scope := interface{}(map[string]interface{}{})
 	startIdx := 0
@@ -1669,9 +1639,6 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 
 	for stepIdx := startIdx; stepIdx < len(tool.Steps); stepIdx++ {
 		step := tool.Steps[stepIdx]
-		// A suspension resumes AT this step and re-runs its pre-block, so it
-		// keeps only the WATCH keys gathered before it.
-		watchedBefore := len(*watched)
 
 		// Run the pre-block: assignments and bare jq statements, in source
 		// order, against the scope the previous step left. An assignment
@@ -1681,8 +1648,20 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 		// (an assert, which passes its input through). Source order matters:
 		// an assert can gate a later mutation in the same block.
 		for _, st := range step.Pre {
+			// A resumed step's pre-block re-runs, but its WATCH directives
+			// already fired when the run first passed them — the whole
+			// pre-block runs before the elicitation that suspended it — so
+			// they don't fire twice.
+			if st.Watch && rs != nil && stepIdx == startIdx {
+				continue
+			}
+			// A WATCH reports the moment the run reaches it, so placement
+			// is the author's control: put it after the step that changed
+			// something and a later failure doesn't un-report it.
 			if st.Watch && st.Expr == "" {
-				*watched = append(*watched, nil)
+				if hooks != nil && hooks.Watch != nil {
+					hooks.Watch(tool.Name, nil)
+				}
 				continue
 			}
 			val, err := eval.run(st.Expr, scope)
@@ -1697,7 +1676,9 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 			}
 			switch {
 			case st.Watch:
-				*watched = append(*watched, val)
+				if hooks != nil && hooks.Watch != nil {
+					hooks.Watch(tool.Name, val)
+				}
 			case st.Assign != nil:
 				vars[*st.Assign] = val
 			default:
@@ -1793,7 +1774,6 @@ func runVirtualTool(tool *VirtualTool, httpClient *http.Client, args map[string]
 					ElicitationID: elicitationID,
 					Elicit:        *el,
 					Handoff:       handoff,
-					Watched:       append([]interface{}(nil), (*watched)[:watchedBefore]...),
 				}}
 			}
 			if vr := step.Responses[0]; vr != nil && vr.Shaping != "" {

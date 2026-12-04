@@ -121,11 +121,11 @@ func nextWatchEvent(t *testing.T, ch <-chan serviceWatchEvent) serviceWatchEvent
 	return serviceWatchEvent{}
 }
 
-// TestServiceWatch pins /service/watch for a virtual service and a proxied
-// api service: successful calls arrive as events (tool names with their
-// WATCH keys; fetch method and path, no query), failures and the watching
-// page's own calls don't, and the endpoint answers only apps the service
-// is approved for.
+// TestServiceWatch pins /service/watch for a virtual service: calls on
+// tools with a WATCH directive arrive as events (tool name plus key), the
+// watching page's own calls don't, unwatched tools and non-virtual
+// services report nothing, and the endpoint answers only apps the
+// service is approved for.
 func TestServiceWatch(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/missing") {
@@ -176,7 +176,8 @@ HTTP 200
 		t.Fatalf("event = %+v", ev)
 	}
 
-	// A proxied api service reports successful fetches by path.
+	// A proxied api service reports nothing — only virtual tools with a
+	// WATCH directive are news, so its fetches arrive as silence.
 	api, err := srv.coreCreateService(&db.User{ID: 1, Role: "Admin"}, "Shop", upstream.URL+"/v1", db.ServiceDescriptor{Type: "api", Proxied: true}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +194,10 @@ HTTP 200
 			t.Fatalf("fetch %s: status %d: %s", path, rr.Code, rr.Body.String())
 		}
 	}
-	if ev := nextWatchEvent(t, fetches); ev.Method != "POST" || ev.Fetch != "/users/42" {
-		t.Fatalf("fetch event = %+v", ev)
+	select {
+	case ev := <-fetches:
+		t.Fatalf("api fetch reported %+v, want nothing", ev)
+	case <-time.After(300 * time.Millisecond):
 	}
 
 	// An app the service isn't approved for can't watch it.

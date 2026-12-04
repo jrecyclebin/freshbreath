@@ -760,10 +760,11 @@ as `"truncated": true` rather than silently shortened.
 ## Watching Calls — WATCH
 
 An app can watch a service — `svc.watch()` in frbr.js, which streams
-`/service/watch/{id}` — and hear about each tool call on it as the call
-finishes. By default, a virtual service reports **every** successful call, by
-tool name only. Once *any* tool in the file has a `WATCH` directive, only the
-tools with one are reported:
+`/service/watch/{id}` — and hear about changes the moment they happen.
+Nothing is reported by default: a tool reports only if its script has a
+`WATCH` directive, and it reports the moment the run passes the directive —
+not when the call finishes. Put it right after the step that changed
+something:
 
 ```
 [add-item] Add an item to a list.
@@ -781,26 +782,30 @@ WATCH
 SELECT name FROM items WHERE list_id = $list_id
 ```
 
-A bare `WATCH` marks the tool watched, so a watcher gets `{"tool":
-"rename-list"}`. `WATCH <expr>` does that too, and evaluates a jq expression
-whose result rides along as the event's key: `{"tool": "add-item", "key":
-12}`. A page that shows list 12 can refresh when it sees that key, and
-ignore the rest. The expression is jq, the same as anywhere else: `WATCH
-{list: $list_id, kind: "item"}`, `WATCH .rows[0].id`.
+A bare `WATCH` sends `{"tool": "rename-list"}`. `WATCH <expr>` does that
+too, and evaluates a jq expression whose result rides along as the event's
+key: `{"tool": "add-item", "key": 12}`. A page that shows list 12 can
+refresh when it sees that key, and ignore the rest. The expression is jq,
+the same as anywhere else: `WATCH {list: $list_id, kind: "item"}`,
+`WATCH .rows[0].id`.
 
 `WATCH` runs where it sits, like an `assert`: `.` is the response the last
-step returned, `$vars` are whatever has been assigned by then, and `.` passes
-through unchanged. A tool can have more than one, and each `WATCH` it passes
-sends its own event. Only a call that **succeeds** is reported. A tool that
-fails after its `WATCH`, or stops at an elicitation that is never answered,
-sends nothing. A `WATCH` after a shaping block never runs, because shaping
-ends the tool, so put it before the shaping block.
+step returned, `$vars` are whatever has been assigned by then, and `.`
+passes through unchanged. Because it reports when the run reaches it, not
+when the call finishes, placement is yours to get right: a tool that fails
+*after* its `WATCH` has already reported — usually what you want, since the
+change happened — while one that fails *before* it reports nothing. A tool
+can have more than one, and each `WATCH` the run passes sends its own
+event. A `WATCH` after a shaping block never runs, because shaping ends
+the tool, so put it before the shaping block. A `WATCH` the run already
+passed still counts when an elicitation suspends the step, and the resumed
+step doesn't report it again.
 
-Calls are reported however they arrive: from an app's pages, over MCP (an
-agent, a scheduled task) or resumed after an elicitation. Task services report
-every successful task, by name. Proxied `api` services report every
-successful fetch as `{"method": "POST", "fetch": "/v1/items/7"}`: the path
-under the service URL, without the query string.
+Reports arrive however the call arrived: from an app's pages, over MCP (an
+agent, a scheduled task) or resumed after an elicitation. Only virtual
+services report — a task service's tasks and a proxied `api` service's
+fetches send nothing, so a watch opened on one stays quiet. A page that
+needs live updates should watch a virtual service.
 
 > **A WATCH key is broadcast.** Watchers see every caller's calls, not just
 > their own, and anyone who can open the app can watch. Whatever a `WATCH`
@@ -814,11 +819,10 @@ A page never hears about its own calls: frbr.js names each page load
 (`X-Frbr-Client`), and its watch skips the calls that carry its name. Calls
 over MCP carry none, so every watcher hears those.
 
-> **Mind feedback loops.** That skip covers one page, not two. On a service
-> that reports everything, a page that refreshes by calling a read tool sets
-> off every *other* open page, and their refreshes set it off in turn, back
-> and forth. Add `WATCH` to the tools that change things, so reads go
-> unreported.
+> **Mind feedback loops.** That skip covers one page, not two. A page that
+> refreshes by calling a tool with a `WATCH` on it hears its own refresh echo
+> back from every *other* open page. Keep `WATCH` on the tools that change
+> things, never on the reads a refresh calls, and the loop never starts.
 
 ## App Services — Every App Has One
 
