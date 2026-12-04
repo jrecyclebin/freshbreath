@@ -1183,3 +1183,87 @@ func TestMCPAppFileActPathEscapes(t *testing.T) {
 		t.Fatalf("act GET %s = %d %q, want the file", p.Path, rr.Code, rr.Body.String())
 	}
 }
+
+// The deployed slots are readable through the app file tools (area
+// "staging"/"prod"), a write aimed at one is refused, and deploy_app is
+// the way in: dev→staging, staging→prod, or staging→dev to restore.
+func TestMCPDeployAppAndSlotReads(t *testing.T) {
+	srv := newTestServer(t)
+	nonce, err := srv.coreCreateApp(&db.User{ID: 1, Role: "Superuser"}, "slot-reads", "", "", nil, nil)
+	if err != nil {
+		t.Fatalf("create app: %v", err)
+	}
+
+	// A file in Development.
+	res := callOneAppFile(t, srv, "write_app_files", map[string]interface{}{
+		"transport": "inline", "nonce": nonce, "path": "index.html", "new_text": "<h1>dev</h1>",
+	})
+	if res.IsError {
+		t.Fatalf("write_app_files: %s", toolResultText(t, res))
+	}
+
+	// A write aimed straight at staging is refused up front.
+	res = callOneAppFile(t, srv, "write_app_files", map[string]interface{}{
+		"transport": "inline", "nonce": nonce, "area": "staging", "path": "index.html", "new_text": "<h1>oops</h1>",
+	})
+	if !res.IsError || !strings.Contains(toolResultText(t, res), "read-only") {
+		t.Fatalf("write to staging: res=%+v text=%s; want a read-only refusal", res, toolResultText(t, res))
+	}
+
+	// Deploy dev → staging over MCP.
+	res = callCentralTool(t, srv, "deploy_app", map[string]interface{}{"nonce": nonce, "target": "staging"})
+	if res.IsError {
+		t.Fatalf("deploy_app: %s", toolResultText(t, res))
+	}
+	if out := toolResultText(t, res); !strings.Contains(out, `"route"`) || !strings.Contains(out, "@staging") {
+		t.Errorf("deploy_app route: %s", out)
+	}
+
+	// The deployed file reads back from the staging area.
+	res = callOneAppFile(t, srv, "read_app_files", map[string]interface{}{
+		"transport": "inline", "nonce": nonce, "area": "staging", "path": "index.html",
+	})
+	if res.IsError {
+		t.Fatalf("read staging: %s", toolResultText(t, res))
+	}
+	var readRes struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal([]byte(toolResultText(t, res)), &readRes); err != nil {
+		t.Fatalf("parse staging read: %v", err)
+	}
+	if readRes.Content != "<h1>dev</h1>" {
+		t.Errorf("staging content = %q, want <h1>dev</h1>", readRes.Content)
+	}
+
+	// list_app_files sees the staging slot too.
+	res = callCentralTool(t, srv, "list_app_files", map[string]interface{}{"nonce": nonce, "area": "staging"})
+	if res.IsError || !strings.Contains(toolResultText(t, res), "index.html") {
+		t.Errorf("list staging: res=%+v text=%s", res, toolResultText(t, res))
+	}
+
+	// staging → prod, then restore dev from staging.
+	for _, args := range []map[string]interface{}{
+		{"nonce": nonce, "source": "staging", "target": "prod"},
+		{"nonce": nonce, "source": "staging", "target": "dev"},
+	} {
+		res = callCentralTool(t, srv, "deploy_app", args)
+		if res.IsError {
+			t.Fatalf("deploy_app %+v: %s", args, toolResultText(t, res))
+		}
+	}
+
+	// Validation reaches MCP callers intact.
+	for _, c := range []struct {
+		args map[string]interface{}
+		want string
+	}{
+		{map[string]interface{}{"nonce": nonce, "source": "dev", "target": "dev"}, "onto itself"},
+		{map[string]interface{}{"nonce": nonce, "source": "prod", "target": "staging"}, "invalid source"},
+	} {
+		res = callCentralTool(t, srv, "deploy_app", c.args)
+		if !res.IsError || !strings.Contains(toolResultText(t, res), c.want) {
+			t.Errorf("deploy_app %+v: res=%+v text=%s; want %q", c.args, res, toolResultText(t, res), c.want)
+		}
+	}
+}

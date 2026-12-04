@@ -95,6 +95,7 @@ superuser so an agent can bootstrap the server.
 | `read_app_files` | all | Read files (`files`: paths or `{path, offset, limit}`); `transport: inline` or `http` (act-token URLs). `area` may be a deployed slot (`staging`/`prod`, read-only) |
 | `write_app_files` | admin+ (or app member) | Write/patch files under `dir` (`files`: `{path, new_text, old_text, encoding}`); `transport: inline` or `http`; deployed slots refused |
 | `delete_app_file` | admin+ | Delete |
+| `deploy_app` | admin+ (or app member) | `{nonce, target: staging\|prod\|dev, source?: dev\|staging}` → copy slot (dev default; target dev restores it from staging), returns route |
 
 **Service tools** (`registerServiceTools`): `list_services`, `get_service`,
 `create_service`, `update_service`, `delete_service`, `get_service_apps`,
@@ -185,7 +186,7 @@ Refresh tokens may arrive in the form body (CLI/MCP) or the HttpOnly
 | `/api/apps/{nonce}/download` | GET | any canAccessApp | The dev slot as a zip |
 | `/api/apps/{nonce}/service/files` or `/tools` | GET etc. | any canAccessApp | The app's own virtual service (files = definition; tools = summaries) |
 | `/api/apps/{nonce}/db` | GET/POST | any-auth (gate is `gateDBTarget`) | List / query the app's databases |
-| `/api/apps/{nonce}/deploy` | POST | any canAccessApp | `{source: dev\|staging, target: staging\|prod}` → copy slot, returns route |
+| `/api/apps/{nonce}/deploy` | POST | any canAccessApp | `{source: dev\|staging, target: staging\|prod}` → copy slot, returns route (source defaults to dev; target `dev` restores it from staging) — the `deploy_app` MCP tool's twin |
 | `/api/apps/search` | GET | any | `?pattern=<regex>&nonce=&area=web\|staging\|prod\|data&dir=&ignore_case=` |
 
 ### Services

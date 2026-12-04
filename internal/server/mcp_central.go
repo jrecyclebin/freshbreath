@@ -1117,6 +1117,36 @@ func (s *Server) registerAppTools(mcps *mcp.Server, role string) {
 		}
 		return mcpToolResult(map[string]string{"status": "deleted"})
 	})
+
+	// deploy_app
+	mcps.AddTool(&mcp.Tool{
+		Name:        "deploy_app",
+		Description: "Deploy an app's files from one slot onto another, replacing the target entirely: dev→staging, dev→prod, staging→prod, or staging→dev to restore Development from what's live in Staging. Returns the deployed slot's URL route. Admin+ or a member of the app.",
+		InputSchema: map[string]interface{}{
+			"type": "object",
+			"properties": map[string]interface{}{
+				"nonce":  map[string]interface{}{"type": "string", "description": "App nonce"},
+				"source": map[string]interface{}{"type": "string", "enum": []string{"dev", "staging"}, "description": "Slot to deploy from (default \"dev\")"},
+				"target": map[string]interface{}{"type": "string", "enum": []string{"staging", "prod", "dev"}, "description": "Slot to deploy onto (\"dev\" only when restoring it from staging)"},
+			},
+			"required": []string{"nonce", "target"},
+		},
+	}, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		user, err := s.mcpUser(req)
+		if err != nil {
+			return mcpToolError("auth: %v", err), nil
+		}
+		args := make(map[string]interface{})
+		json.Unmarshal(req.Params.Arguments, &args)
+		nonce, _ := args["nonce"].(string)
+		source, _ := args["source"].(string)
+		target, _ := args["target"].(string)
+		route, err := s.coreDeployApp(user, nonce, source, target)
+		if err != nil {
+			return mcpToolError("%v", err), nil
+		}
+		return mcpToolResult(map[string]string{"status": "deployed", "route": route})
+	})
 }
 
 // ── Service Tools ───────────────────────────────────────────────────

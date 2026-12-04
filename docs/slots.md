@@ -64,6 +64,8 @@ Some apps never need staging at all. They can live on Development forever —
 the bare address serves it by default.
 
 Deploying is a button on the app's hosting panel. (Or, from a script,
-`POST /api/apps/{nonce}/deploy` with `{"target":"staging"}`.) Your agent's
-edits always land in Development, so it can't push anything live by
-accident.
+`POST /api/apps/{nonce}/deploy` with `{"target":"staging"}` — over MCP,
+the `deploy_app` tool.) Your agent's edits always land in Development, so
+it can't push anything live by accident — but it *can look* at what's live:
+`read_app_files` and friends take `area: "staging"` or `"prod"` to read the
+deployed slots, read-only, while writes to them are refused.
